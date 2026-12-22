@@ -41,7 +41,8 @@ def test_index_and_static_public(ctx):
     for path in ("/static/css/app.css", "/static/js/app.js", "/static/js/theme.js",
                  "/static/vendor/flatly.min.css", "/static/vendor/darkly.min.css",
                  "/static/vendor/bootstrap.bundle.min.js", "/static/vendor/bootstrap-icons.min.css",
-                 "/static/vendor/fonts/bootstrap-icons.woff2"):
+                 "/static/vendor/fonts/bootstrap-icons.woff2", "/static/vendor/fonts/GmarketSansLight.woff2",
+                 "/static/vendor/fonts/GmarketSansMedium.woff2", "/static/vendor/fonts/GmarketSansBold.woff2"):
         assert c.get(path).status_code == 200, path
 
 
