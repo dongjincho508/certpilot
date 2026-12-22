@@ -38,7 +38,7 @@ def test_health_public(ctx):
 def test_index_and_static_public(ctx):
     c = ctx.client()
     assert c.get("/").status_code == 200
-    for path in ("/static/css/app.css", "/static/js/app.js", "/static/js/theme.js",
+    for path in ("/static/css/app.css", "/static/js/app.js", "/static/js/theme.js", "/static/js/glossary.js",
                  "/static/vendor/flatly.min.css", "/static/vendor/darkly.min.css",
                  "/static/vendor/bootstrap.bundle.min.js", "/static/vendor/bootstrap-icons.min.css",
                  "/static/vendor/fonts/bootstrap-icons.woff2", "/static/vendor/fonts/GmarketSansLight.woff2",
