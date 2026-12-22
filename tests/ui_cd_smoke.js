@@ -48,6 +48,20 @@ const { chromium } = require('playwright');
   ok(await page.locator('#cd-approvals-card').isVisible(), '승인 카드 표시');
   await page.click('#main-tabs [data-cd-tab="backup"]');
   ok((await page.locator('#cd-bk-body').innerText()).includes('보관 위치'), '백업 카드 내용');
+  // 용어 도우미(?): 탭마다 용어당 한 번, 마우스 올리면 쉬운 설명, 누르면 고정·Esc 로 닫힘, 부모 동작(접기) 막음
+  await page.click('#main-tabs [data-cd-tab="notify"]'); await page.waitForTimeout(500);
+  const terms = await page.evaluate(() => [...document.querySelectorAll('[data-cd-pane="notify"] .cp-term')].map((e) => e.dataset.term));
+  ok(terms.length >= 3 && terms.length === new Set(terms).size, `알림 탭 용어 표시·중복 없음 (${terms.join(',')})`);
+  const wt = page.locator('[data-cd-pane="notify"] .cp-term[data-term="webhook"]').first();
+  await wt.hover(); await page.waitForSelector('.cp-term-pop.is-on');
+  ok((await page.locator('.cp-term-pop').innerText()).includes('알림 쪽지'), '마우스 올리면 쉬운 설명');
+  ok((await wt.getAttribute('aria-describedby')) === 'cp-term-pop', '설명과 용어 연결(접근성)');
+  const openBefore = await page.locator('.collapse.show').count();
+  await wt.click(); await page.mouse.move(2, 2); await page.waitForTimeout(400);
+  ok((await page.locator('.cp-term-pop.is-on').count()) === 1, '누르면 설명 고정');
+  ok((await page.locator('.collapse.show').count()) === openBefore, '용어를 눌러도 카드가 접히거나 펼쳐지지 않음');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  ok((await page.locator('.cp-term-pop.is-on').count()) === 0, 'Esc 로 설명 닫힘');
   // 감사 로그: 한글 이벤트 이름
   await page.click('#main-tabs [data-view="audit"]'); await page.waitForTimeout(600);
   ok((await page.locator('#crumb-page').innerText()) === '감사 로그', '이동 경로 갱신');

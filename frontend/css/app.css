@@ -336,3 +336,26 @@ body.cp-body { word-break: keep-all; overflow-wrap: anywhere; }
   #cd-home-cards .fs-4, .stat-value { font-size: 1.35rem !important; }
   .cp-page-title { font-size: 1.45rem; }
 }
+
+/* ---------------------------------------------------------------- 용어 도우미(?): glossary.js */
+.cp-term { display: inline-grid; place-items: center; width: 15px; height: 15px; margin: 0 .1rem 0 .18rem; border-radius: 50%;
+  font-family: var(--cp-font); font-size: .6rem; font-weight: 700; line-height: 1; font-style: normal; letter-spacing: 0;
+  color: var(--cp-text-3); background: var(--cp-mute-soft); box-shadow: inset 0 0 0 1px var(--cp-border-strong);
+  vertical-align: .12em; cursor: help; user-select: none; transition: background .12s ease, color .12s ease, box-shadow .12s ease; }
+.cp-term:hover, .cp-term:focus-visible, .cp-term.is-pinned { color: #fff; background: var(--cp-brand); box-shadow: none; outline: none; }
+.cp-hero-main .cp-term, .cp-login-hero .cp-term { color: rgba(255,255,255,.85); background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
+.cp-term-pop { position: absolute; z-index: 1090; width: max-content; max-width: min(340px, calc(100vw - 24px)); padding: .9rem 1rem .8rem;
+  background: var(--cp-surface); color: var(--cp-text); border: 1px solid var(--cp-border); border-radius: 14px; box-shadow: var(--cp-shadow-lg);
+  font-family: var(--cp-font); word-break: keep-all; opacity: 0; transform: translateY(2px); transition: opacity .12s ease, transform .12s ease; }
+.cp-term-pop.is-on { opacity: 1; transform: none; }
+.cp-term-pop::before { content: ""; position: absolute; left: calc(var(--arrow-x, 50%) - 6px); width: 12px; height: 12px; background: inherit;
+  border: inherit; border-right: 0; border-bottom: 0; transform: rotate(45deg); }
+.cp-term-pop[data-side="bottom"]::before { top: -7px; }
+.cp-term-pop[data-side="top"]::before { bottom: -7px; transform: rotate(225deg); }
+.cp-term-head { font-weight: 700; font-size: .95rem; letter-spacing: -.02em; margin-bottom: .45rem; display: flex; align-items: center; gap: .45rem; }
+.cp-term-head::before { content: "?"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; flex: none;
+  background: var(--cp-brand); color: #fff; font-size: .68rem; }
+.cp-term-cap { display: inline-block; font-size: .76rem; font-weight: 500; color: var(--cp-brand-strong); background: var(--cp-brand-soft);
+  padding: .2rem .55rem; border-radius: 6px; margin-bottom: .6rem; }
+.cp-term-kid { font-size: .84rem; line-height: 1.7; }
+.cp-term-foot { margin-top: .6rem; padding-top: .5rem; border-top: 1px dashed var(--cp-border); font-size: .7rem; color: var(--cp-text-3); }
