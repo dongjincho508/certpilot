@@ -224,9 +224,14 @@ code { color: #c0359b; font-size: .84em; background: var(--cp-surface-2); paddin
 .cp-hero { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 0; margin-bottom: 1.25rem; overflow: hidden; }
 @media (max-width: 991.98px) { .cp-hero { grid-template-columns: 1fr; } }
 .cp-hero-main { position: relative; padding: 1.6rem 1.7rem; color: #fff; display: flex; gap: 1.5rem; align-items: center;
-  background: radial-gradient(600px 300px at 110% -20%, rgba(255,255,255,.22), transparent 60%), linear-gradient(135deg, var(--cp-brand) 0%, var(--cp-brand-2) 100%); }
-.cp-hero-main.is-ok { background: radial-gradient(600px 300px at 110% -20%, rgba(255,255,255,.22), transparent 60%), linear-gradient(135deg, #12b886 0%, #3182f6 100%); }
-.cp-hero-main.is-bad { background: radial-gradient(600px 300px at 110% -20%, rgba(255,255,255,.2), transparent 60%), linear-gradient(135deg, #f0444b 0%, #ff8a3d 100%); }
+  background: radial-gradient(600px 300px at 110% -20%, rgba(255,255,255,.10), transparent 60%), linear-gradient(135deg, #3a404a 0%, #575f6b 100%); }
+/* 그레이 톤 배너: 상태는 배경색 대신 작은 상태 점·도넛 색으로만 구분 */
+.cp-hero-main { --hero-accent: #ffb547; }
+.cp-hero-main.is-ok { --hero-accent: #3ccf7f; }
+.cp-hero-main.is-bad { --hero-accent: #ff6b70; }
+.cp-hero-kicker .bi { color: var(--hero-accent); }
+[data-bs-theme="dark"] .cp-hero-main { background: radial-gradient(600px 300px at 110% -20%, rgba(255,255,255,.06), transparent 60%), linear-gradient(135deg, #1f242b 0%, #2f3540 100%);
+  box-shadow: inset 0 0 0 1px var(--cp-border); }
 .cp-hero-kicker { font-size: .78rem; font-weight: 500; opacity: .85; margin-bottom: .45rem; display: flex; align-items: center; gap: .4rem; }
 .cp-hero-title { font-size: 1.5rem; font-weight: 700; letter-spacing: -.035em; line-height: 1.3; margin: 0 0 .5rem; color: #fff; }
 .cp-hero-desc { font-size: .84rem; opacity: .9; margin: 0; }
@@ -236,7 +241,7 @@ code { color: #c0359b; font-size: .84em; background: var(--cp-surface-2); paddin
 .cp-donut { --p: 0; width: 112px; height: 112px; flex: none; border-radius: 50%; display: grid; place-items: center; position: relative;
   background: rgba(255, 255, 255, .12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
 .cp-donut::before { content: ""; position: absolute; inset: 0; border-radius: 50%;
-  background: conic-gradient(#fff calc(var(--p) * 1%), rgba(255, 255, 255, .25) 0);
+  background: conic-gradient(var(--hero-accent, #fff) calc(var(--p) * 1%), rgba(255, 255, 255, .2) 0);
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px));
           mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px)); }
 .cp-donut > div { position: relative; text-align: center; line-height: 1.1; }
@@ -319,7 +324,7 @@ code { color: #c0359b; font-size: .84em; background: var(--cp-surface-2); paddin
 [data-bs-theme="dark"] .btn-close:not(.btn-close-white) { filter: invert(1) grayscale(100%) brightness(200%); }
 [data-bs-theme="dark"] .cp-login-hero { background: radial-gradient(900px 520px at -10% -10%, rgba(255,255,255,.08), transparent 60%), linear-gradient(140deg, #1c3f7a 0%, #2c2f7a 60%, #3a2477 100%); }
 .cp-hero-btn { --bs-btn-bg: rgba(255,255,255,.18); --bs-btn-color: #fff; --bs-btn-border-color: rgba(255,255,255,.3); --bs-btn-hover-bg: #fff;
-  --bs-btn-hover-color: var(--cp-brand-strong); --bs-btn-hover-border-color: #fff; --bs-btn-active-bg: #fff; --bs-btn-active-color: var(--cp-brand-strong); }
+  --bs-btn-hover-color: #2b3038; --bs-btn-hover-border-color: #fff; --bs-btn-active-bg: #fff; --bs-btn-active-color: #2b3038; }
 /* 한국어 줄바꿈: 낱말 중간에서 끊지 않는다 */
 body.cp-body { word-break: keep-all; overflow-wrap: anywhere; }
 #cd-home-cards .card-body > div:last-child > div:first-child { padding-right: 2.6rem; }
