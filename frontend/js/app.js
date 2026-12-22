@@ -528,11 +528,12 @@ function renderCd() {
   ];
   const cbox = $('cd-home-cards'); cbox.replaceChildren();
   cards.forEach(([ic, color, title, value, sub]) => {
-    const col = el('div', null, 'col-6 col-lg'), card = el('div', null, 'card shadow-sm h-100'), body = el('div', null, 'card-body d-flex gap-3 align-items-center');
+    const col = el('div', null, 'col-6 col-lg'), card = el('div', null, `card shadow-sm h-100 k-${color}`), body = el('div', null, 'card-body d-flex gap-3 align-items-center');
     const box = el('div', null, `stat-icon text-bg-${color}`); box.append(icon(ic));
     const tx = el('div'); tx.append(el('div', title, 'small text-body-secondary'), el('div', value, 'fs-4 fw-bold lh-1 my-1'), el('div', sub, 'small text-body-secondary'));
     body.append(box, tx); card.append(body); col.append(card); cbox.append(col);
   });
+  renderCdHero(c, rows, todo);
   const tl = $('cd-home-todo'); tl.replaceChildren();
   if (!todo.length) { const li = el('li', null, 'list-group-item text-success'); li.append(icon('bi-check-circle-fill'), document.createTextNode(' 지금 조치할 일이 없습니다.')); tl.append(li); }
   todo.forEach((i) => { const li = el('li', null, 'list-group-item d-flex align-items-center gap-2'); li.append(stIcon(i.s), el('span', i.text, 'flex-grow-1'), goBtn(i.go)); tl.append(li); });
@@ -551,6 +552,42 @@ function renderCd() {
   setBadge('cd-badge-backup', bkOk ? '' : '!', 'is-danger');
   setBadge('cd-badge-notify', nch ? '' : '!', 'is-danger');
   renderChannelRows(c.o);
+}
+// 대시보드 요약 배너: 필수 설정 완료율(도넛) + 한 줄 결론 + 바로가기, 오른쪽은 인증서별 만료 타임라인
+function renderCdHero(c, rows, todo) {
+  const req = rows.filter((r) => r.req), done = req.filter((r) => r.s === 'ok').length;
+  const pct = req.length ? Math.round((done / req.length) * 100) : 0;
+  const bad = todo.filter((i) => i.s === 'bad').length;
+  const main = $('cd-hero-main');
+  main.className = `cp-hero-main${bad ? ' is-bad' : (!todo.length ? ' is-ok' : '')}`;
+  $('cd-hero-donut').style.setProperty('--p', String(pct));
+  $('cd-hero-donut').setAttribute('aria-label', `필수 설정 ${done}/${req.length} 완료 (${pct}%)`);
+  $('cd-hero-pct').textContent = `${pct}%`;
+  $('cd-hero-kicker').textContent = `필수 설정 ${done}/${req.length} 완료`;
+  $('cd-hero-title').textContent = bad ? `지금 처리해야 할 문제가 ${bad}건 있습니다`
+    : todo.length ? `확인할 항목이 ${todo.length}건 있습니다` : '모든 인증서가 정상 운영 중입니다';
+  const ncert = (c.o.certificates || []).length;
+  $('cd-hero-desc').textContent = `관리 중인 인증서 ${ncert}개 · 배포 대상 ${(c.o.certificates || []).reduce((n, x) => n + (x.targets || []).length, 0)}곳`;
+  const cta = $('cd-hero-cta'); cta.replaceChildren();
+  const first = todo.find((i) => i.go) || null;
+  if (first) cta.append(btn('가장 급한 일 처리하기', 'cp-hero-btn', () => (first.go[0] === '__mfa' ? openMfa() : cdGo(first.go[0], first.go[1])), 'bi-arrow-right-circle'));
+  cta.append(btn('인증서 보기', 'cp-hero-btn', () => cdGo('certs', 'cd-certs'), 'bi-patch-check'));
+  const ex = $('cd-hero-exp'); ex.replaceChildren();
+  const certs = (c.o.certificates || []).slice().sort((a, b) => (a.cert ? a.cert.days_left : 1e9) - (b.cert ? b.cert.days_left : 1e9));
+  if (!certs.length) { ex.append(el('div', '등록된 인증서가 없습니다.', 'small text-body-secondary')); return; }
+  certs.slice(0, 6).forEach((x) => {
+    const d = x.cert ? Math.floor(x.cert.days_left) : null;
+    const tone = d === null ? 'is-bad' : d < 7 ? 'is-bad' : d < 30 ? 'is-warn' : 'is-ok';
+    const row = el('div', null, `cp-exp-row ${tone}`);
+    const nm = el('div', x.name, 'cp-exp-name'); nm.title = x.name;
+    nm.append(el('small', x.cert ? x.cert.not_after.slice(0, 10) + ' 만료' : '인증서 없음'));
+    const bar = el('div', null, 'cp-exp-bar'), fill = document.createElement('i');
+    fill.style.width = `${d === null ? 0 : Math.max(0, Math.min(100, (d / 90) * 100))}%`; bar.append(fill);
+    bar.setAttribute('role', 'meter'); bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '90'); bar.setAttribute('aria-valuenow', String(Math.max(0, d || 0)));
+    bar.setAttribute('aria-label', `${x.name} 만료까지 ${d === null ? '-' : d}일`);
+    row.append(nm, bar, el('div', d === null ? '-' : (d < 0 ? '만료' : `D-${d}`), 'cp-exp-days'));
+    ex.append(row);
+  });
 }
 function renderChannelRows(o) {
   const tb = $('cd-channel-rows'); tb.replaceChildren();

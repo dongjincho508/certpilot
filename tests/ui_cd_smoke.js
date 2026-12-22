@@ -19,6 +19,13 @@ const { chromium } = require('playwright');
   ok((await page.locator('#cd-home-cards .card').count()) === 5, '요약 카드 5개');
   ok((await page.locator('#cd-home-todo li').count()) >= 1, '지금 확인할 일');
   ok(/필수 \d+\/\d+ 완료/.test(await page.locator('#cd-home-progress').innerText()), '진행률 표시');
+  ok(/^\d+%$/.test(await page.locator('#cd-hero-pct').innerText()), '요약 배너 완료율');
+  ok((await page.locator('#cd-hero-exp .cp-exp-row').count()) >= 1, '만료 타임라인 행');
+  ok((await page.locator('#cd-hero-cta button').count()) >= 1, '요약 배너 바로가기');
+  const fonts = await page.evaluate(async () => { await document.fonts.ready;
+    return { body: getComputedStyle(document.body).fontFamily, loaded: [...document.fonts].filter((f) => f.family.replace(/"/g, '') === 'GmarketSans' && f.status === 'loaded').length }; });
+  ok(fonts.body.startsWith('GmarketSans'), 'G마켓 산스 글꼴 지정');
+  ok(fonts.loaded >= 2, 'G마켓 산스 글꼴 로드(내장 파일)');
   // 사이드바 메뉴 전환: 해당 화면만 표시, 활성 표시·이동 경로 갱신
   for (const t of ['certs', 'notify', 'backup', 'home']) {
     await page.click(`#main-tabs [data-cd-tab="${t}"]`);

@@ -65,3 +65,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+------------------------------------------------------------------------
+G마켓 산스 (Gmarket Sans) — fonts/GmarketSansLight|Medium|Bold.woff2
+------------------------------------------------------------------------
+Copyright (c) Gmarket Inc. (https://corp.gmarket.com/fonts/)
+SIL Open Font License, Version 1.1 (https://openfontlicense.org)
+"Gmarket Sans는 'SIL Open Font License'에 따라 개인 또는 기업이 영리적, 비영리적 목적으로
+자유롭게 사용할 수 있습니다." — 원본 WOFF 를 형식만 WOFF2 로 변환(글리프 변경 없음).
+글꼴 자체를 단독으로 판매할 수 없다(OFL 조건).
