@@ -1,4 +1,5 @@
 """내장 ACME 클라이언트(DNS-01): 연동(Infoblox)·수동(TXT 안내→재실행) 두 모드, 가짜 CA/WAPI/DNS 로 전 과정 검증."""
+import base64
 import json
 import os
 import stat
@@ -74,6 +75,33 @@ def test_client_badnonce_is_retried_once(env, tmp_path):
     assert key_files and mode(tmp_path / "st" / "acme" / key_files[0]) == 0o600
     c2 = acme.load_account(str(tmp_path / "st"), env.directory, "a@hnu.kr")      # 재사용(재등록 없음)
     assert c2.kid == c.kid and sum(1 for p, _ in env.acme.requests if p == "/new-acct") == 1
+
+
+def test_client_retries_repeated_badnonce_and_server_unavailable(env, tmp_path):
+    """실제 ACME 서버(Pebble) 반복 시험에서 발견: badNonce 가 두 번 연속 오면 발급이 실패했다(RFC 8555 6.5 는 재시도 권장).
+    이제 badNonce 는 최대 5회, 일시적 서버 오류(503 등)는 Retry-After 를 지켜 최대 3회 재시도한다."""
+    slept = []
+    env.acme.bad_nonce_times = 4
+    c = acme.load_account(str(tmp_path / "st"), env.directory, "a@hnu.kr", sleep=slept.append)
+    assert c.kid and env.acme.bad_nonce_times == 0
+    env.acme.unavailable_times = 2
+    c.new_order(["www.hnu.kr"])
+    assert slept == [1.0, 1.0] and env.acme.unavailable_times == 0                       # Retry-After: 1 을 그대로 지킴
+    env.acme.bad_nonce_times = 10                                                        # 계속 거부되면 원인 안내와 함께 실패(무한 반복 없음)
+    with pytest.raises(acme.AcmeError, match="nonce 오류가 6회 반복"):
+        c.new_order(["www.hnu.kr"])
+    env.acme.bad_nonce_times = 0
+    env.acme.unavailable_times = 9
+    with pytest.raises(acme.AcmeError, match="HTTP 503"):
+        c.new_order(["www.hnu.kr"])
+    assert len(slept) == 2 + 3
+
+
+def test_retry_after_parsing():
+    assert acme._retry_after("7", 2.0) == 7.0
+    assert acme._retry_after("9999", 2.0) == 60.0                                         # 상한
+    assert acme._retry_after(None, 4.0) == 4.0 and acme._retry_after("garbage", 3.0) == 3.0
+    assert 0.0 <= acme._retry_after("Wed, 21 Oct 2015 07:28:00 GMT", 2.0) <= 60.0           # 지난 날짜 → 0
 
 
 def test_acme_error_carries_problem_detail(env, tmp_path):
@@ -239,9 +267,15 @@ def test_renew_skips_when_far_from_expiry_and_issue_forces(env):
     assert cd(cfgp, "renew", env=e).exit_code == 0 and orders() == 4      # 20일 남음 ≤ 30일 → 갱신 발급
 
 
+def set_staging(cfgp, url):
+    raw = yaml.safe_load(open(cfgp))
+    raw["acme"]["staging_directory"] = url
+    open(cfgp, "w").write(yaml.safe_dump(raw, allow_unicode=True))
+
+
 def test_staging_installs_aside_and_never_deploys(env, monkeypatch):
     cfgp, marks, web = base_cfg(env.tmp, env, "infoblox")
-    monkeypatch.setattr("certdeploy.cli.LE_STAGING", env.directory)
+    set_staging(cfgp, env.directory)                                       # 시험 CA 를 '스테이징 주소'로 지정
     r = cd(cfgp, "issue", "--staging", env={"WAPI_U": "acme-svc", "WAPI_P": "s3cret-pw"})
     assert r.exit_code == 0 and "스테이징 발급 성공" in r.output
     assert (env.tmp / "state" / "acme" / "staging" / "default.crt").exists()
@@ -252,7 +286,7 @@ def test_pending_from_other_directory_is_discarded(env, monkeypatch):
     cfgp, _, _ = base_cfg(env.tmp, env, "manual")
     cd(cfgp, "issue")
     first = json.load(open(acme.pending_paths(str(env.tmp / "state"), "default")[0]))["order_url"]
-    monkeypatch.setattr("certdeploy.cli.LE_STAGING", env.directory + "?staging")
+    set_staging(cfgp, env.directory + "?staging")
     r = cd(cfgp, "issue", "--staging")
     assert r.exit_code == 4 and "다른 CA" in r.output
     assert json.load(open(acme.pending_paths(str(env.tmp / "state"), "default")[0]))["order_url"] != first
@@ -412,3 +446,36 @@ def test_config_requires_provider_specific_keys(mode, block, missing):
         parse_config({**base, "acme": {"domains": ["a.kr"], "dns": {"mode": mode, mode: block}}})
     with pytest.raises(ConfigError, match="함께"):
         parse_config({**base, "acme": {"domains": ["a.kr"], "dns": {"mode": "rfc2136", "rfc2136": {"server": "h", "zone": "z", "tsig_key_name": "k"}}}})
+
+
+def test_eab_config_validation():
+    from certdeploy.config import parse_config
+    base = lambda eab: {"state_dir": "/tmp/x", "acme": {"directory": "https://acme.example/dir", "domains": ["a.hnu.kr"], "eab": eab},  # noqa: E731
+                        "targets": [{"name": "w", "type": "nginx", "cert_path": "/c", "key_path": "/k"}]}
+    with pytest.raises(Exception, match="hmac_key_env"):
+        parse_config(base({"kid": "k", "hmac_key": "secret"}))                           # 비밀을 설정 파일에 넣으면 거부 + 안내
+    with pytest.raises(Exception, match="하나만"):
+        parse_config(base({"kid": "k", "kid_env": "K", "hmac_key_env": "H"}))
+    with pytest.raises(Exception, match="staging_directory"):
+        parse_config({**base({"kid": "k", "hmac_key_env": "H"}), "acme": {**base(None)["acme"], "staging_directory": "ftp://x"}})
+    cfg = parse_config(base({"kid_env": "K", "hmac_key_env": "H"}))
+    assert cfg.certs[0].acme["eab"] == {"kid_env": "K", "hmac_key_env": "H"}
+
+
+def test_eab_jws_is_rfc8555_hmac_over_account_jwk(env, tmp_path):
+    import hmac as _hmac
+    import hashlib
+    c = acme.AcmeClient(env.directory, ec.generate_private_key(ec.SECP256R1()))
+    key = os.urandom(32)
+    kb64 = acme.b64u(key)
+    j = c.eab_jws("kid-1", kb64)
+    dec = lambda x: json.loads(base64.urlsafe_b64decode(x + "=" * (-len(x) % 4)))  # noqa: E731
+    assert dec(j["protected"]) == {"alg": "HS256", "kid": "kid-1", "url": c.directory()["newAccount"]}
+    assert dec(j["payload"]) == c.jwk                                                     # 서명 대상은 계정 공개키
+    want = _hmac.new(key, f"{j['protected']}.{j['payload']}".encode(), hashlib.sha256).digest()
+    assert j["signature"] == acme.b64u(want)
+    with pytest.raises(acme.AcmeError, match="너무 짧"):
+        c.eab_jws("kid-1", acme.b64u(b"short"))
+    c._dir = {**c.directory(), "meta": {"externalAccountRequired": True}}               # EAB 필수 CA 인데 설정 없음 → 안내
+    with pytest.raises(acme.AcmeError, match="외부 계정 연결"):
+        c.register("a@hnu.kr")

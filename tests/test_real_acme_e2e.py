@@ -59,6 +59,19 @@ def real_ssh(tmp_path):
 
 @pytest.fixture
 def pebble(tmp_path, bind):
+    yield from pebble_server(tmp_path, bind)
+
+
+EAB_KID, EAB_HMAC = "hnu-eab-kid-1", "zWNDZM6eQGHWpSRTPal5eIUYFTu7EajVIoguysqZ9wG44nMEtx3MUAsUDkMTQ12W"
+
+
+@pytest.fixture
+def pebble_eab(tmp_path, bind):
+    """상용 CA(DigiCert·Sectigo·ZeroSSL·Google 등)처럼 외부 계정 연결(EAB)을 요구하는 ACME 서버"""
+    yield from pebble_server(tmp_path, bind, eab={EAB_KID: EAB_HMAC})
+
+
+def pebble_server(tmp_path, bind, eab=None):
     """Pebble 를 띄우고 DNS-01 검증을 실제 BIND 로 하게 한다. 관리 API 로 Pebble 의 루트 CA 를 받아 둔다."""
     d = tmp_path / "pebble"
     d.mkdir()
@@ -69,7 +82,7 @@ def pebble(tmp_path, bind):
     (d / "config.json").write_text(json.dumps({"pebble": {
         "listenAddress": f"127.0.0.1:{port}", "managementListenAddress": f"127.0.0.1:{mport}",
         "certificate": str(crt), "privateKey": str(key), "httpPort": free_port(), "tlsPort": free_port(),
-        "ocspResponderURL": "", "externalAccountBindingRequired": False}}))
+        "ocspResponderURL": "", "externalAccountBindingRequired": bool(eab), "externalAccountMACKeys": eab or {}}}))
     env = {**os.environ, "PEBBLE_VA_NOSLEEP": "1"}                     # 기본값 그대로: 5% 확률로 nonce 를 거부(badNonce) — 재시도 로직도 함께 검증
     log = open(d / "pebble.log", "w")
     p = subprocess.Popen(["pebble", "-config", str(d / "config.json"), "-dnsserver", f"127.0.0.1:{bind}"], stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -91,13 +104,13 @@ def pebble(tmp_path, bind):
     log.close()
 
 
-def write_cfg(tmp, pebble, targets, renew_days=30, tsig=SECRET, extra=None, dns_mode="rfc2136"):
+def write_cfg(tmp, pebble, targets, renew_days=30, tsig=SECRET, extra=None, dns_mode="rfc2136", key_type="rsa2048", acme_extra=None):
     state = tmp / "state"
     cfg = {"state_dir": str(state), "audit_log": str(tmp / "audit"),
            "options": {"verify_attempts": 10, "verify_interval": 0.5, "command_timeout": 90},
            "certificates": [{
                "name": "hnu",
-               "acme": {"directory": pebble.dir, "email": "cert-admin@hnu.test", "domains": ["*.hnu.test", "hnu.test"], "key_type": "rsa2048",
+               "acme": {"directory": pebble.dir, "email": "cert-admin@hnu.test", "domains": ["*.hnu.test", "hnu.test"], "key_type": key_type, **(acme_extra or {}),
                         "renew_days": renew_days,
                         "dns": {"mode": "rfc2136", "check_resolvers": [f"127.0.0.1:{pebble.dns_port}"], "propagation_timeout": 30,
                                 "rfc2136": {"server": f"127.0.0.1:{pebble.dns_port}", "zone": "hnu.test",
@@ -339,3 +352,57 @@ def test_real_acme_with_key_encryption_and_approval(tmp_path, pebble, apache):
     assert b"PRIVATE KEY" in deployed_key and b"ENCRYPTED" not in deployed_key            # 웹서버가 읽는 키는 평문(권한 600)
     rc, out = cd(cfg, env, "validate")
     assert rc == 0 and "암호화됨" in out, out
+
+
+# ------------------------------------------------------------------ 7. 호환성: 외부 계정 연결(EAB)을 요구하는 CA(DigiCert·Sectigo·ZeroSSL·Google 등과 같은 방식)
+def test_real_acme_eab_required_ca(tmp_path, pebble_eab, apache):
+    before = served(apache.port).serial_number
+    # EAB 설정 없이: 원인을 알려 주는 오류, 아무것도 바뀌지 않음
+    cfg, env, state = write_cfg(tmp_path, pebble_eab, [apache_target(apache)])
+    rc, out = cd(cfg, env, "issue")
+    assert rc != 0 and "외부 계정 연결(EAB)이 필요" in out, out
+    # HMAC 키를 설정 파일에 직접 넣으려 하면 설정 오류(비밀은 환경변수로만)
+    cfg, env, state = write_cfg(tmp_path, pebble_eab, [apache_target(apache)], acme_extra={"eab": {"kid": EAB_KID, "hmac_key": EAB_HMAC}})
+    rc, out = cd(cfg, env, "validate")
+    assert rc != 0 and "hmac_key_env" in out, out
+    # 환경변수 누락: 어떤 변수가 없는지 알려 줌
+    eab = {"eab": {"kid_env": "EAB_KID", "hmac_key_env": "EAB_HMAC"}}
+    cfg, env, state = write_cfg(tmp_path, pebble_eab, [apache_target(apache)], acme_extra=eab)
+    rc, out = cd(cfg, env, "issue", "--ignore-backoff")
+    assert rc != 0 and "EAB_KID" in out and "EAB_HMAC" in out, out
+    # 틀린 HMAC 키: CA 가 거부 → 실패, 서버 무변경
+    env.update(EAB_KID=EAB_KID, EAB_HMAC="A" * 64)
+    rc, out = cd(cfg, env, "issue", "--ignore-backoff")
+    assert rc != 0 and "발급 실패" in out and "EAB Key ID·HMAC 키가 CA 가 준 값과 같은지" in out, out
+    assert served(apache.port).serial_number == before
+    assert EAB_HMAC not in out and "A" * 64 not in out                                    # 비밀값은 출력에 나오지 않음
+    # 올바른 EAB → 계정 연결·발급·배포
+    env.update(EAB_HMAC=EAB_HMAC)
+    rc, out = cd(cfg, env, "issue", "--ignore-backoff")
+    assert rc == 0 and "발급 완료" in out, out + pebble_eab.log.read_text()[-2000:]
+    got = served(apache.port)
+    assert got.serial_number != before and sans(got) == ["*.hnu.test", "hnu.test"]
+    acct = json.loads(next((state / "hnu" / "acme").glob("account-*.json")).read_text())
+    assert acct["kid"] and EAB_HMAC not in json.dumps(acct)                               # 계정 파일에도 HMAC 키를 남기지 않음
+    # 이미 연결된 계정은 재사용: 갱신 때 EAB 키가 없어도 된다(CA 는 EAB 키를 1회용으로 쓰는 경우가 많음)
+    cfg, env2, state = write_cfg(tmp_path, pebble_eab, [apache_target(apache)], renew_days=100000)
+    rc, out = cd(cfg, env2, "renew")
+    assert rc == 0 and "발급 완료" in out, out
+
+
+# ------------------------------------------------------------------ 8. 호환성: 키 종류별(EC P-256/P-384, RSA 3072) 발급본을 실제 nginx·Apache 가 서빙
+@pytest.mark.parametrize("key_type,expect", [("ec256", "secp256r1"), ("ec384", "secp384r1"), ("rsa3072", 3072)])
+def test_real_acme_key_types_served_by_real_servers(tmp_path, pebble, nginx, apache, key_type, expect):
+    from cryptography.hazmat.primitives.asymmetric import ec as _ec, rsa as _rsa
+    t_n = {"name": "web-nginx", "type": "nginx", "cert_path": str(nginx.ssl / "site.crt"), "key_path": str(nginx.ssl / "site.key"),
+           "check_cmd": f"nginx -t -c {nginx.conf} -p {nginx.tmp}", "reload_cmd": f"nginx -c {nginx.conf} -p {nginx.tmp} -s reload",
+           "verify": {"host": "127.0.0.1", "port": nginx.port, "sni": "www.hnu.test"}}
+    cfg, env, state = write_cfg(tmp_path, pebble, [t_n, apache_target(apache)], key_type=key_type)
+    rc, out = cd(cfg, env, "issue")
+    assert rc == 0, out
+    for port in (nginx.port, apache.port):
+        pub = served(port).public_key()
+        if isinstance(expect, str):
+            assert isinstance(pub, _ec.EllipticCurvePublicKey) and pub.curve.name == expect
+        else:
+            assert isinstance(pub, _rsa.RSAPublicKey) and pub.key_size == expect

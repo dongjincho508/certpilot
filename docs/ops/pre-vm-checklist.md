@@ -34,7 +34,7 @@ VM(관리 서버)을 만들기 **전에** 사람이 결정·수집·요청해야
 
 **D9 설명 — 개인키를 암호로 보호할지**: 관리 서버에 저장된 개인키 파일(`managed/…key`)을 암호로 잠그는 옵션이다. 켜면 디스크·스냅샷·백업이 유출돼도 암호 없이는 키를 못 쓰지만, `certdeploy` 를 실행할 때마다 암호(`/etc/certdeploy/env` 의 환경변수)가 필요하다(즉 서버에 암호도 같이 있으므로 *파일 단독 유출*에 대한 보호이고, 서버 침해 자체는 막지 못한다). 끄면 권한 600 평문이다. 두 방식 모두 구현·시험되어 있고 `certdeploy key-encrypt` / `key-decrypt` 로 나중에 바꿀 수 있다. 웹서버에 배포되는 키 파일은 어느 쪽이든 평문이다(웹서버가 읽어야 하므로). ※ 조작은 **관리자 화면 「인증서·승인」에서 인증서별로**(또는 CLI `key-encrypt`/`key-decrypt`). 화면에서 입력한 암호는 서버의 `settings.json`(0600)에 저장되어 배포·갱신 때 자동 사용된다.
 
-**D1 참고 — 갱신 주기**: CA/브라우저 포럼 결정(SC-081v3)으로 최대 유효기간이 **현재 200일 → 2027-03-15 부터 100일 → 2029-03-15 부터 47일**로 줄어든다([DigiCert](https://www.digicert.com/blog/tls-certificate-lifetimes-will-officially-reduce-to-47-days), [SSL Insights](https://shop.sslinsights.com/blog/ca-browser-forum-47-day-certificate-roadmap/)). 수동 갱신은 2027년 이후 연 4회, 2029년 이후 연 8회가 되므로 **자동 발급(ⓑ, 또는 RapidSSL ACME 플랜)으로 가는 것이 장기 방향**이다. RapidSSL "Automate"(ACME) 플랜 존재는 판매처 공지 기준이며 구매 전 RapidSSL 에 직접 확인한다(EAB 가 필요한 CA 는 현재 내장 ACME 미지원).
+**D1 참고 — 갱신 주기**: CA/브라우저 포럼 결정(SC-081v3)으로 최대 유효기간이 **현재 200일 → 2027-03-15 부터 100일 → 2029-03-15 부터 47일**로 줄어든다([DigiCert](https://www.digicert.com/blog/tls-certificate-lifetimes-will-officially-reduce-to-47-days), [SSL Insights](https://shop.sslinsights.com/blog/ca-browser-forum-47-day-certificate-roadmap/)). 수동 갱신은 2027년 이후 연 4회, 2029년 이후 연 8회가 되므로 **자동 발급(ⓑ, 또는 RapidSSL ACME 플랜)으로 가는 것이 장기 방향**이다. RapidSSL "Automate"(ACME) 플랜 존재는 판매처 공지 기준이며 구매 전 RapidSSL 에 직접 확인한다(EAB 가 필요한 CA 도 내장 ACME 의 `acme.eab` 로 지원 — [자동 발급 가이드](auto-issue.md)).
 
 ## 2. 모을 정보
 ### A. 대상 서버 목록 (CSV → 감시 대상 + 배포 설정의 원본)

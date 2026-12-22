@@ -425,6 +425,25 @@ def _parse_acme(a, label, problems) -> Optional[dict]:
         problems.append(f"{label} acme.key_type 이 올바르지 않습니다: {out['key_type']!r}")
     if not (out["directory"].startswith("https://") or out["directory"].startswith("http://127.0.0.1")):
         problems.append(f"{label} acme.directory 는 https:// 여야 합니다")
+    out["staging_directory"] = a.get("staging_directory")
+    sd = str(out["staging_directory"] or "")
+    if sd and not (sd.startswith("https://") or sd.startswith("http://127.0.0.1")):
+        problems.append(f"{label} acme.staging_directory 는 https:// 여야 합니다")
+    eab = a.get("eab")
+    out["eab"] = None
+    if eab is not None:
+        if not isinstance(eab, dict):
+            problems.append(f"{label} acme.eab 는 매핑이어야 합니다(kid 또는 kid_env, hmac_key_env)")
+        else:
+            unknown = set(eab) - {"kid", "kid_env", "hmac_key_env"}
+            if unknown:
+                problems.append(f"{label} acme.eab 의 알 수 없는 키: {', '.join(sorted(unknown))}"
+                                + (" — HMAC 키는 설정 파일에 넣지 말고 hmac_key_env(환경변수 이름)로 지정하세요" if {"hmac", "hmac_key"} & unknown else ""))
+            if bool(eab.get("kid")) == bool(eab.get("kid_env")):
+                problems.append(f"{label} acme.eab 에는 kid 또는 kid_env 중 하나만 지정하세요")
+            if not eab.get("hmac_key_env"):
+                problems.append(f"{label} acme.eab.hmac_key_env(HMAC 키가 든 환경변수 이름)가 필요합니다")
+            out["eab"] = {k: str(v) for k, v in eab.items() if k in ("kid", "kid_env", "hmac_key_env")}
     dns = a.get("dns") or {}
     mode = dns.get("mode", "manual")
     out["dns"] = {"mode": mode, "check_resolvers": [str(x) for x in (dns.get("check_resolvers") or [])],
