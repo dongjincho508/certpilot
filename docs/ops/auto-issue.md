@@ -115,3 +115,27 @@ acme:
 - **명시 매핑**이 `auto` 보다 우선한다. CNAME 이 없으면 원래 이름을 그대로 쓴다. 수동 모드에서는 명시 매핑을 쓰면 안내문이 대상 이름을 보여 준다.
 - 사전 준비(한 번): 메인 영역에 `_acme-challenge.hnu.kr  CNAME  _acme-challenge.hnu.acme.hnu.kr` 등록, 대상 영역에서 TSIG 키(또는 Infoblox 계정)에 **그 영역만** 쓰기 허용 → 메인 영역에는 쓰기 권한이 필요 없어 권한 범위가 좁아진다.
 - 시험: 실제 BIND 두 영역(CNAME 영역 + TXT 갱신 허용 영역)에서 자동/명시 위임·TSIG 갱신·삭제를 확인했다(`tests/test_real_software.py`). 실제 Let's Encrypt·Infoblox 와는 미검증.
+
+## 상용 CA 자동 발급 (EAB, 외부 계정 연결)
+DigiCert(RapidSSL 포함)·Sectigo·ZeroSSL·Google 처럼 **유료 계정에 연결해야 하는 ACME CA** 는 CA 관리 화면에서 **EAB Key ID 와 HMAC 키**를 발급받아 아래처럼 설정한다. HMAC 키는 비밀이므로 **설정 파일이 아니라 `/etc/certdeploy/env` 에만** 둔다(설정 파일에 `hmac_key` 를 쓰면 설정 오류로 거부).
+```yaml
+acme:
+  directory: "https://<CA 가 안내한 ACME 주소>"     # 공급사 문서·관리 화면의 주소를 그대로
+  staging_directory: "https://<CA 의 시험용 주소>"  # 있으면. --staging 은 Let's Encrypt 외 CA 에서는 이 주소가 있어야 동작
+  email: cert-admin@hnu.kr
+  domains: ["*.hnu.kr", "hnu.kr"]
+  key_type: rsa2048            # 또는 rsa3072·rsa4096·ec256·ec384 (모두 실제 nginx·Apache 서빙 확인)
+  eab:
+    kid_env: ACME_EAB_KID      # 또는 kid: "<Key ID>"
+    hmac_key_env: ACME_EAB_HMAC
+  dns: {mode: infoblox, ...}   # DNS 검증 방식은 Let's Encrypt 와 같다
+```
+```bash
+sudo tee -a /etc/certdeploy/env >/dev/null <<'EOS'
+ACME_EAB_KID=CA가준KeyID
+ACME_EAB_HMAC=CA가준HMAC키
+EOS
+```
+- 처음 발급 때 한 번 계정을 연결하고, 이후 갱신은 같은 계정을 재사용한다(많은 CA 가 EAB 키를 1회용으로 쓰므로 정상). 다른 CA 로 바꾸면 그 주소용 계정을 새로 연결한다.
+- 오류 안내: EAB 없이 실행 → "이 CA 는 외부 계정 연결(EAB)이 필요합니다", 환경변수 누락 → 변수 이름 표시, 키가 틀림/만료 → "EAB Key ID·HMAC 키가 CA 가 준 값과 같은지" 확인 안내. 비밀값은 출력·로그·계정 파일에 남지 않는다.
+- 검증: 시험용 ACME 서버(Pebble)를 **EAB 필수 모드**로 띄워 위 오류들과 발급·배포·갱신을 확인했다(`tests/test_real_acme_e2e.py`). 실제 상용 CA 와는 VM 시험 T-14 에서 확인.

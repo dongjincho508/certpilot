@@ -178,6 +178,7 @@ $CD trace --errors
 
 ### T-14 내장 ACME 스테이징 발급 (DNS 연동 모드)
 - **사전조건**: 설정에 `acme:` + `dns.mode`(infoblox 등), `/etc/certdeploy/env` 에 계정, `check_resolvers` 에 권한 DNS IP, `dig CAA` 확인 완료
+- **(선택) 상용 ACME CA(EAB)**: RapidSSL/DigiCert 등 ACME 플랜을 쓰면 `acme.directory`·`staging_directory`·`acme.eab`([자동 발급 가이드](auto-issue.md)) 설정 후 같은 절차. 기대: 첫 실행에서 계정 연결, EAB 오류 시 한국어 원인 안내, CAA 에 그 CA 가 허용되어 있어야 함
 - **절차**
 ```bash
 $CD validate

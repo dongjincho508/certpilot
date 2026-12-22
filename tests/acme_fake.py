@@ -74,6 +74,8 @@ class AcmeState:
         self.zone, self.ca, self.days = zone, ca, days
         self.nonces, self.accounts, self.orders, self.authzs, self.chals, self.certs = set(), {}, {}, {}, {}, {}
         self.bad_nonce_once = False
+        self.bad_nonce_times = 0          # 연속 badNonce 주입 횟수
+        self.unavailable_times = 0        # 연속 503(Retry-After: 1) 주입 횟수
         self.requests = []
         self.lock = threading.Lock()
         self.n = 0
@@ -129,9 +131,14 @@ class AcmeHandler(BaseHTTPRequestHandler):
         n = int(self.headers["Content-Length"])
         jws = json.loads(self.rfile.read(n))
         prot = json.loads(b64u_dec(jws["protected"]))
-        if self.st.bad_nonce_once:
+        if self.st.bad_nonce_once or self.st.bad_nonce_times > 0:
             self.st.bad_nonce_once = False
+            self.st.bad_nonce_times = max(0, self.st.bad_nonce_times - 1)
             return None, self._problem(400, "badNonce", "injected")
+        if self.st.unavailable_times > 0:
+            self.st.unavailable_times -= 1
+            return None, self._send(503, {"type": "urn:ietf:params:acme:error:serverInternal", "detail": "maintenance"}, {"Retry-After": "1"},
+                                    ctype="application/problem+json")
         if prot["nonce"] not in self.st.nonces:
             return None, self._problem(400, "badNonce", "unknown nonce")
         self.st.nonces.discard(prot["nonce"])

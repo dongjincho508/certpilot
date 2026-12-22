@@ -53,7 +53,10 @@ def _acme() -> dict:
     dns = {"type": "object", "additionalProperties": False, "properties": dns_props}
     return {"type": "object", "required": ["domains"], "additionalProperties": False, "properties": {
         "directory": {"type": "string", "pattern": "^https://"}, "email": _S, "domains": {"type": "array", "minItems": 1, "items": _S},
-        "key_type": {"enum": ["rsa2048", "rsa3072", "rsa4096", "ec256", "ec384"]}, "renew_days": _I, "dns": dns}}
+        "key_type": {"enum": ["rsa2048", "rsa3072", "rsa4096", "ec256", "ec384"]}, "renew_days": _I, "dns": dns,
+        "staging_directory": {"type": "string", "pattern": "^https://"},
+        "eab": {"type": "object", "additionalProperties": False, "required": ["hmac_key_env"],
+                "properties": {"kid": _S, "kid_env": _S, "hmac_key_env": _S}}}}
 
 
 def _approval() -> dict:

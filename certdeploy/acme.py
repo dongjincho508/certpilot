@@ -85,6 +85,20 @@ def _default_http(method: str, url: str, headers: dict, body: Optional[bytes], t
         raise AcmeError(f"ACME 서버 접속 실패: {type(e).__name__}: {e}") from None
 
 
+def _retry_after(value, default: float, cap: float = 60.0) -> float:
+    """Retry-After(초 또는 HTTP 날짜) → 대기 초. 해석 못 하면 default, 상한 cap."""
+    if value:
+        try:
+            return max(0.0, min(cap, float(value)))
+        except ValueError:
+            try:
+                from email.utils import parsedate_to_datetime
+                return max(0.0, min(cap, (parsedate_to_datetime(value) - datetime.now(timezone.utc)).total_seconds()))
+            except (TypeError, ValueError):
+                pass
+    return min(cap, default)
+
+
 class AcmeClient:
     def __init__(self, directory_url: str, account_key: ec.EllipticCurvePrivateKey, kid: Optional[str] = None,
                  http: Callable = _default_http, sleep: Callable[[float], None] = time.sleep, timeout: float = 30.0):
@@ -122,9 +136,14 @@ class AcmeClient:
         sig = r.to_bytes(32, "big") + s.to_bytes(32, "big")
         return json.dumps({"protected": p64, "payload": pl64, "signature": b64u(sig)}).encode()
 
+    BAD_NONCE_RETRIES = 5          # RFC 8555 6.5: badNonce 는 오류 응답의 새 nonce 로 다시 보내면 된다(운영 CA 에서도 드물게 발생)
+    TRANSIENT_RETRIES = 3          # 503/502/504/500·rateLimited 아닌 일시 장애: Retry-After(최대 60초)를 지켜 재시도
+    TRANSIENT_STATUS = (500, 502, 503, 504)
+
     def post(self, url: str, payload: Optional[dict], use_jwk: bool = False, accept: str = "application/json"):
-        """JWS POST. badNonce 는 한 번 재시도한다. (상태, 헤더(소문자), 본문 바이트) 반환, 4xx/5xx 는 AcmeError."""
-        for attempt in range(2):
+        """JWS POST. badNonce 와 일시적 서버 오류는 정해진 횟수만큼 재시도한다. (상태, 헤더(소문자), 본문 바이트) 반환, 4xx/5xx 는 AcmeError."""
+        bad_nonce = transient = 0
+        while True:
             nonce = self._nonce or self._new_nonce()
             self._nonce = None
             st, h, body = self._request("POST", url, {"Content-Type": "application/jose+json", "Accept": accept},
@@ -137,17 +156,53 @@ class AcmeClient:
                 problem = json.loads(body)
             except ValueError:
                 problem = {"detail": body[:200].decode(errors="replace")}
-            if problem.get("type", "").endswith(":badNonce") and attempt == 0:
+            ptype = problem.get("type", "")
+            if ptype.endswith(":badNonce") and bad_nonce < self.BAD_NONCE_RETRIES:
+                bad_nonce += 1
+                trace.event("acme", "retry_bad_nonce", attempt=bad_nonce, url=url)
                 continue
-            raise AcmeError(f"ACME 요청 실패(HTTP {st}): {problem.get('type', '')} {problem.get('detail', '')}".strip(), problem)
-        raise AcmeError("ACME nonce 오류가 반복됩니다")
+            if st in self.TRANSIENT_STATUS and transient < self.TRANSIENT_RETRIES and not ptype.endswith(":rateLimited"):
+                transient += 1
+                wait = _retry_after(h.get("retry-after"), default=2.0 * transient)
+                trace.event("acme", "retry_server_error", attempt=transient, status=st, wait=wait, url=url)
+                self.sleep(wait)
+                continue
+            msg = f"ACME 요청 실패(HTTP {st}): {ptype} {problem.get('detail', '')}".strip()
+            if ptype.endswith(":badNonce"):
+                msg += f" — nonce 오류가 {bad_nonce + 1}회 반복됨(CA 장애 또는 중간 프록시가 응답을 바꾸는지 확인)"
+            raise AcmeError(msg, problem)
 
     # ---- 계정·주문
-    def register(self, email: Optional[str]) -> str:
+    def eab_jws(self, eab_kid: str, hmac_key_b64: str) -> dict:
+        """RFC 8555 7.3.4 외부 계정 연결(EAB): 계정 공개키(JWK)를 CA 가 준 HMAC 키로 서명한 JWS."""
+        import hmac as _hmac
+        try:
+            key = base64.urlsafe_b64decode(hmac_key_b64.strip() + "=" * (-len(hmac_key_b64.strip()) % 4))
+        except (ValueError, TypeError):
+            raise AcmeError("EAB HMAC 키 형식이 올바르지 않습니다(CA 가 준 base64url 값을 그대로 넣으세요)") from None
+        if len(key) < 16:
+            raise AcmeError("EAB HMAC 키가 너무 짧습니다(CA 가 준 값을 그대로 넣었는지 확인)")
+        prot = b64u(json.dumps({"alg": "HS256", "kid": eab_kid, "url": self.directory()["newAccount"]}, separators=(",", ":")).encode())
+        pl = b64u(json.dumps(self.jwk, separators=(",", ":")).encode())
+        sig = _hmac.new(key, f"{prot}.{pl}".encode(), hashlib.sha256).digest()
+        return {"protected": prot, "payload": pl, "signature": b64u(sig)}
+
+    def register(self, email: Optional[str], eab: Optional[Tuple[str, str]] = None) -> str:
         payload = {"termsOfServiceAgreed": True}
         if email:
             payload["contact"] = [f"mailto:{email}"]
-        _, h, _ = self.post(self.directory()["newAccount"], payload, use_jwk=True)
+        meta = self.directory().get("meta") or {}
+        if meta.get("externalAccountRequired") and not eab:
+            raise AcmeError("이 CA 는 외부 계정 연결(EAB)이 필요합니다: CA 관리 화면에서 EAB Key ID·HMAC 키를 발급받아 "
+                            "설정 acme.eab(kid 또는 kid_env, hmac_key_env)에 지정하세요")
+        if eab:
+            payload["externalAccountBinding"] = self.eab_jws(*eab)
+        try:
+            _, h, _ = self.post(self.directory()["newAccount"], payload, use_jwk=True)
+        except AcmeError as e:
+            if eab and str((e.problem or {}).get("type", "")).rsplit(":", 1)[-1] in ("unauthorized", "malformed", "externalAccountRequired"):
+                raise AcmeError(f"{e} — EAB Key ID·HMAC 키가 CA 가 준 값과 같은지, 이미 사용·만료된 키가 아닌지 확인하세요", e.problem) from None
+            raise
         self.kid = h["location"]
         return self.kid
 
@@ -187,7 +242,7 @@ def _write_private(path: str, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def load_account(state_dir: str, directory_url: str, email: Optional[str], **client_kw) -> AcmeClient:
+def load_account(state_dir: str, directory_url: str, email: Optional[str], eab: Optional[Tuple[str, str]] = None, **client_kw) -> AcmeClient:
     """디렉터리별 계정 키를 만들거나 읽는다(계정 키·URL 은 state_dir/acme/, 0600)."""
     tag = hashlib.sha256(directory_url.encode()).hexdigest()[:10]
     kp, jp = os.path.join(state_dir, "acme", f"account-{tag}.key"), os.path.join(state_dir, "acme", f"account-{tag}.json")
@@ -200,8 +255,8 @@ def load_account(state_dir: str, directory_url: str, email: Optional[str], **cli
         _write_private(kp, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     client = AcmeClient(directory_url, key, kid, **client_kw)
     if not kid:
-        with trace.span("acme", "register_account", directory=directory_url):
-            kid = client.register(email)
+        with trace.span("acme", "register_account", directory=directory_url, eab=bool(eab)):
+            kid = client.register(email, eab)
         _write_private(jp, json.dumps({"kid": kid, "directory": directory_url}).encode())
     return client
 

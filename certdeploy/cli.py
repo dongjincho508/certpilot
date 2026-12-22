@@ -408,6 +408,19 @@ def _report_issue_failure(cs, notifier, backoff, message):
 EXIT_WAITING_DNS = 4          # 사람이 DNS 에 TXT 를 등록하기를 기다리는 중(수동 모드)
 
 
+def _eab_credentials(a):
+    """acme.eab → (Key ID, HMAC 키). 비밀(HMAC)은 환경변수에서만 읽는다."""
+    e = a.get("eab")
+    if not e:
+        return None
+    kid = e.get("kid") or os.environ.get(e.get("kid_env") or "")
+    hmac_key = os.environ.get(e["hmac_key_env"])
+    missing = [n for n, v in ((e.get("kid_env"), kid), (e["hmac_key_env"], hmac_key)) if n and not v]
+    if missing:
+        raise acme.AcmeError(f"EAB 환경변수가 설정되지 않았습니다: {', '.join(missing)} (/etc/certdeploy/env 에 추가)")
+    return kid, hmac_key
+
+
 def _txt_cleanup_hint(records):
     """수동 TXT 방식: 발급이 끝나면 사람이 등록했던 TXT 는 더 필요 없다(남겨 두면 DNS 가 지저분해지고 다음 안내와 헷갈림)."""
     if records:
@@ -420,7 +433,13 @@ def _issue_acme(cfg, cs, staging, force_run, no_deploy, force_deploy, ignore_bac
     a = cs.acme
     notifier = build_notifier(cs.notify)
     backoff = IssueBackoff(cs.state_dir)
-    directory = LE_STAGING if staging else a["directory"]
+    if staging:
+        directory = a.get("staging_directory") or (LE_STAGING if "letsencrypt.org" in a["directory"] else None)
+        if not directory:
+            click.echo(f"[{cs.name}] --staging 은 Let's Encrypt 전용입니다. 다른 CA 는 그 CA 의 시험용 주소를 acme.staging_directory 에 지정하세요", err=True)
+            return 1
+    else:
+        directory = a["directory"]
     existing = _bundle(cs, exit_on_error=False)
     pend = acme.load_pending(cs.state_dir, cs.name)
     if pend and pend.get("directory") != directory:
@@ -433,7 +452,7 @@ def _issue_acme(cfg, cs, staging, force_run, no_deploy, force_deploy, ignore_bac
     try:
         if not ignore_backoff:
             backoff.check(cs.options.lego_backoff_minutes)
-        client = acme.load_account(cs.state_dir, directory, a["email"])
+        client = acme.load_account(cs.state_dir, directory, a["email"], eab=_eab_credentials(a))
         provider = build_provider(a["dns"])
         resolvers = a["dns"]["check_resolvers"] or system_resolvers()
         manual_done = []
